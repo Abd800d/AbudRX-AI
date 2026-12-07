@@ -1,0 +1,6 @@
+{
+  "name": "AbudRX AI",
+  "description": "AI-powered bilingual Arabic and English medical prescription reader and pharmaceutical intelligence assistant by Dr. Abdulmajeed Almakhedhi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

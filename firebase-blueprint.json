@@ -1,0 +1,274 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User privacy preferences, language selection, and prescription retention policy.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "ar"],
+          "description": "UI language preference."
+        },
+        "cloudConsent": {
+          "type": "boolean",
+          "description": "Explicit user consent for Gemini cloud prescription analysis."
+        },
+        "retentionDays": {
+          "type": "integer",
+          "description": "Configurable retention duration in days (7 to 365)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "preferredLanguage", "cloudConsent", "retentionDays", "createdAt", "updatedAt"]
+    },
+    "PrescriptionRecord": {
+      "title": "PrescriptionRecord",
+      "description": "Analyzed handwritten or PDF medical prescription metadata and extracted medication items (images stay local on device for privacy).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "localId": {
+          "type": "string",
+          "description": "Local Room identifier for bidirectional sync."
+        },
+        "title": {
+          "type": "string",
+          "description": "User-facing prescription label or date summary."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["CAMERA", "GALLERY", "PDF"],
+          "description": "Capture method used for this prescription."
+        },
+        "pageCount": {
+          "type": "integer",
+          "description": "Number of prescription pages analyzed."
+        },
+        "languageDetected": {
+          "type": "string",
+          "description": "Detected handwriting language (en, ar, mixed)."
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "description": "Non-identifying clinical context or pharmacist review note."
+        },
+        "blurDetected": {
+          "type": "boolean",
+          "description": "Whether blur detection flagged the source scan."
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["NEEDS_PHARMACIST_REVIEW", "PARTIALLY_CONFIRMED", "PHARMACIST_CONFIRMED"],
+          "description": "Overall verification status of extracted medications."
+        },
+        "analysisProvider": {
+          "type": "string",
+          "description": "Model or local cache used for extraction."
+        },
+        "medications": {
+          "type": "array",
+          "description": "Bounded list of extracted medication records (up to 25)."
+        },
+        "syncVersion": {
+          "type": "integer",
+          "description": "Monotonically increasing sync version used for conflict detection."
+        },
+        "clientUpdatedAtMillis": {
+          "type": "integer",
+          "description": "Client mutation timestamp in epoch milliseconds for conflict resolution."
+        },
+        "confirmationAuditHistory": {
+          "type": "array",
+          "description": "Append-only pharmacist verification and amendment audit trail (up to 50 entries)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "localId", "title", "sourceType", "pageCount", "languageDetected", "blurDetected", "verificationStatus", "analysisProvider", "medications", "createdAt", "updatedAt"]
+    },
+    "SavedMedicineRecord": {
+      "title": "SavedMedicineRecord",
+      "description": "Verified drug intelligence entry saved by the user for offline/cloud reference.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "drugKey": {
+          "type": "string",
+          "description": "Normalized generic drug identifier."
+        },
+        "genericName": {
+          "type": "string",
+          "description": "Generic English drug name."
+        },
+        "genericNameAr": {
+          "type": "string",
+          "description": "Generic Arabic drug name."
+        },
+        "brandNames": {
+          "type": "array",
+          "description": "Commercial brand names (up to 20)."
+        },
+        "activeIngredient": {
+          "type": "string",
+          "description": "Active pharmaceutical ingredient(s)."
+        },
+        "pharmaceuticalClass": {
+          "type": "string",
+          "description": "Pharmacological class."
+        },
+        "therapeuticClass": {
+          "type": "string",
+          "description": "Therapeutic indication class."
+        },
+        "strengths": {
+          "type": "array",
+          "description": "Available strengths (up to 20)."
+        },
+        "dosageForms": {
+          "type": "array",
+          "description": "Available dosage forms (up to 20)."
+        },
+        "manufacturers": {
+          "type": "array",
+          "description": "Verified manufacturers (up to 20)."
+        },
+        "countryOfManufacture": {
+          "type": "string",
+          "description": "Country or region of manufacture."
+        },
+        "indications": {
+          "type": "string",
+          "description": "Approved indications."
+        },
+        "contraindications": {
+          "type": "string",
+          "description": "Contraindications."
+        },
+        "adverseEffects": {
+          "type": "string",
+          "description": "Reported adverse effects."
+        },
+        "drugInteractions": {
+          "type": "string",
+          "description": "Key drug-drug interactions."
+        },
+        "precautions": {
+          "type": "string",
+          "description": "Warnings and precautions."
+        },
+        "storageInfo": {
+          "type": "string",
+          "description": "Storage conditions."
+        },
+        "sourceLinks": {
+          "type": "array",
+          "description": "Official reference URLs (FDA, DailyMed, NLM, WHO, EMA, PubMed)."
+        },
+        "verifiedDate": {
+          "type": "string",
+          "description": "ISO date string when record was verified."
+        },
+        "yemenCatalog": {
+          "type": "boolean",
+          "description": "Whether the medication appears in the verified Yemen reference catalog."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "drugKey", "genericName", "genericNameAr", "brandNames", "activeIngredient", "pharmaceuticalClass", "therapeuticClass", "strengths", "dosageForms", "manufacturers", "countryOfManufacture", "indications", "contraindications", "adverseEffects", "drugInteractions", "precautions", "storageInfo", "sourceLinks", "verifiedDate", "yemenCatalog", "createdAt", "updatedAt"]
+    },
+    "PrescriptionDeletionTombstone": {
+      "title": "PrescriptionDeletionTombstone",
+      "description": "Persistent deletion tombstone preventing offline-deleted prescriptions from reappearing during cloud sync.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase UID."
+        },
+        "prescriptionId": {
+          "type": "string",
+          "description": "Identifier of the deleted prescription."
+        },
+        "deletedByUid": {
+          "type": "string",
+          "description": "Authenticated UID that performed the deletion."
+        },
+        "deletedAtMillis": {
+          "type": "integer",
+          "description": "Client deletion timestamp in epoch milliseconds."
+        },
+        "syncStatus": {
+          "type": "string",
+          "enum": ["PENDING", "ACKNOWLEDGED"],
+          "description": "Tombstone synchronization state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "prescriptionId", "deletedByUid", "deletedAtMillis", "syncStatus", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{docId}": {
+      "schema": "#/entities/UserProfile",
+      "description": "Per-user privacy consent, language preference, and retention settings."
+    },
+    "/users/{userId}/prescriptions/{prescriptionId}": {
+      "schema": "#/entities/PrescriptionRecord",
+      "description": "Per-user analyzed prescription records synced between Room and Firestore."
+    },
+    "/users/{userId}/prescription_tombstones/{prescriptionId}": {
+      "schema": "#/entities/PrescriptionDeletionTombstone",
+      "description": "Per-user persistent deletion tombstones preventing deleted prescriptions from resurrecting."
+    },
+    "/users/{userId}/saved_medicines/{medicineId}": {
+      "schema": "#/entities/SavedMedicineRecord",
+      "description": "Per-user saved verified pharmaceutical intelligence records."
+    }
+  }
+}

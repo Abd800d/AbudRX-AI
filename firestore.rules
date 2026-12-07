@@ -1,0 +1,203 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isBoundedStringList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.preferredLanguage in ['en', 'ar'] &&
+             data.cloudConsent is bool &&
+             data.retentionDays is int && data.retentionDays >= 7 && data.retentionDays <= 365;
+    }
+
+    function isValidPrescriptionRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isBoundedString(data.localId, 1, 128) &&
+             isBoundedString(data.title, 1, 200) &&
+             data.sourceType in ['CAMERA', 'GALLERY', 'PDF'] &&
+             data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 50 &&
+             isBoundedString(data.languageDetected, 1, 40) &&
+             (!('clinicalNotes' in data) || isBoundedString(data.clinicalNotes, 0, 2000)) &&
+             data.blurDetected is bool &&
+             data.verificationStatus in ['NEEDS_PHARMACIST_REVIEW', 'PARTIALLY_CONFIRMED', 'PHARMACIST_CONFIRMED'] &&
+             isBoundedString(data.analysisProvider, 1, 120) &&
+             data.medications is list && data.medications.size() <= 25 &&
+             (data.medications.size() == 0 || data.medications[0] is map) &&
+             (!('syncVersion' in data) || (data.syncVersion is int && data.syncVersion >= 1)) &&
+             (!('clientUpdatedAtMillis' in data) || (data.clientUpdatedAtMillis is int && data.clientUpdatedAtMillis >= 0)) &&
+             (!('confirmationAuditHistory' in data) || (data.confirmationAuditHistory is list && data.confirmationAuditHistory.size() <= 50 && (data.confirmationAuditHistory.size() == 0 || data.confirmationAuditHistory[0] is map)));
+    }
+
+    function isValidSavedMedicineRecord(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isBoundedString(data.drugKey, 1, 128) &&
+             isBoundedString(data.genericName, 1, 200) &&
+             isBoundedString(data.genericNameAr, 0, 200) &&
+             isBoundedStringList(data.brandNames, 20) &&
+             isBoundedString(data.activeIngredient, 0, 400) &&
+             isBoundedString(data.pharmaceuticalClass, 0, 200) &&
+             isBoundedString(data.therapeuticClass, 0, 200) &&
+             isBoundedStringList(data.strengths, 20) &&
+             isBoundedStringList(data.dosageForms, 20) &&
+             isBoundedStringList(data.manufacturers, 20) &&
+             isBoundedString(data.countryOfManufacture, 0, 200) &&
+             isBoundedString(data.indications, 0, 4000) &&
+             isBoundedString(data.contraindications, 0, 4000) &&
+             isBoundedString(data.adverseEffects, 0, 4000) &&
+             isBoundedString(data.drugInteractions, 0, 4000) &&
+             isBoundedString(data.precautions, 0, 4000) &&
+             isBoundedString(data.storageInfo, 0, 1000) &&
+             isBoundedStringList(data.sourceLinks, 10) &&
+             isBoundedString(data.verifiedDate, 1, 64) &&
+             data.yemenCatalog is bool;
+    }
+
+    function isValidPrescriptionTombstone(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             isBoundedString(data.prescriptionId, 1, 128) &&
+             data.deletedByUid is string && data.deletedByUid == userId &&
+             data.deletedAtMillis is int && data.deletedAtMillis >= 0 &&
+             data.syncStatus in ['PENDING', 'ACKNOWLEDGED'];
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId}/profile/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       incoming().keys().hasAll(['userId', 'preferredLanguage', 'cloudConsent', 'retentionDays', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'preferredLanguage', 'cloudConsent', 'retentionDays', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(docId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'cloudConsent', 'retentionDays', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    match /users/{userId}/prescriptions/{prescriptionId} {
+      allow get: if isOwner(userId) && isValidId(prescriptionId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(prescriptionId) &&
+                       !exists(/databases/$(database)/documents/users/$(userId)/prescription_tombstones/$(prescriptionId)) &&
+                       incoming().keys().hasAll(['userId', 'localId', 'title', 'sourceType', 'pageCount', 'languageDetected', 'blurDetected', 'verificationStatus', 'analysisProvider', 'medications', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'localId', 'title', 'sourceType', 'pageCount', 'languageDetected', 'clinicalNotes', 'blurDetected', 'verificationStatus', 'analysisProvider', 'medications', 'syncVersion', 'clientUpdatedAtMillis', 'confirmationAuditHistory', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPrescriptionRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(prescriptionId) &&
+                       !exists(/databases/$(database)/documents/users/$(userId)/prescription_tombstones/$(prescriptionId)) &&
+                       incoming().userId == existing().userId &&
+                       incoming().localId == existing().localId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPrescriptionRecord(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'clinicalNotes', 'verificationStatus', 'medications', 'syncVersion', 'clientUpdatedAtMillis', 'confirmationAuditHistory', 'updatedAt']) &&
+                       (!('syncVersion' in existing()) || ('syncVersion' in incoming() && incoming().syncVersion >= existing().syncVersion)) &&
+                       (!('confirmationAuditHistory' in existing()) || ('confirmationAuditHistory' in incoming() && incoming().confirmationAuditHistory.size() >= existing().confirmationAuditHistory.size())) &&
+                       (existing().verificationStatus != 'PHARMACIST_CONFIRMED' ||
+                         incoming().verificationStatus in ['PHARMACIST_CONFIRMED', 'PARTIALLY_CONFIRMED']);
+
+      allow delete: if isOwner(userId) && isValidId(prescriptionId);
+    }
+
+    match /users/{userId}/prescription_tombstones/{prescriptionId} {
+      allow get: if isOwner(userId) && isValidId(prescriptionId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(prescriptionId) &&
+                       incoming().keys().hasAll(['userId', 'prescriptionId', 'deletedByUid', 'deletedAtMillis', 'syncStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'prescriptionId', 'deletedByUid', 'deletedAtMillis', 'syncStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPrescriptionTombstone(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(prescriptionId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().prescriptionId == existing().prescriptionId &&
+                       incoming().deletedByUid == existing().deletedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().deletedAtMillis >= existing().deletedAtMillis &&
+                       isValidPrescriptionTombstone(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['deletedAtMillis', 'syncStatus', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /users/{userId}/saved_medicines/{medicineId} {
+      allow get: if isOwner(userId) && isValidId(medicineId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(medicineId) &&
+                       incoming().keys().hasAll(['userId', 'drugKey', 'genericName', 'genericNameAr', 'brandNames', 'activeIngredient', 'pharmaceuticalClass', 'therapeuticClass', 'strengths', 'dosageForms', 'manufacturers', 'countryOfManufacture', 'indications', 'contraindications', 'adverseEffects', 'drugInteractions', 'precautions', 'storageInfo', 'sourceLinks', 'verifiedDate', 'yemenCatalog', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'drugKey', 'genericName', 'genericNameAr', 'brandNames', 'activeIngredient', 'pharmaceuticalClass', 'therapeuticClass', 'strengths', 'dosageForms', 'manufacturers', 'countryOfManufacture', 'indications', 'contraindications', 'adverseEffects', 'drugInteractions', 'precautions', 'storageInfo', 'sourceLinks', 'verifiedDate', 'yemenCatalog', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSavedMedicineRecord(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(medicineId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().drugKey == existing().drugKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSavedMedicineRecord(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['brandNames', 'strengths', 'dosageForms', 'manufacturers', 'indications', 'contraindications', 'adverseEffects', 'drugInteractions', 'precautions', 'storageInfo', 'sourceLinks', 'verifiedDate', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(medicineId);
+    }
+  }
+}
